@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# runtime artifacts generated on the PC during runs (do not commit)
+agent_log.md
+diag_packet.txt
+test_out.txt
+run1.txt
+run2.txt
+run3.txt
+packet_for_qwen.txt
+*.log
+
+# OS / editor junk
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

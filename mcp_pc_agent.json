@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pc-agent": {
+      "command": "C:\\Users\\maylz\\AppData\\Local\\Python\\bin\\python.exe",
+      "args": [
+        "C:\\agent\\agent_mcp_server.py"
+      ],
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

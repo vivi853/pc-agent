@@ -1,0 +1,11 @@
+# core: agent + test_toolcall
+openai
+httpx
+
+# GUI / vision (Windows only for pywinauto)
+pywinauto; sys_platform == "win32"
+pillow
+mss
+
+# MCP server for LM Studio chat mode (agent_mcp_server.py)
+mcp
