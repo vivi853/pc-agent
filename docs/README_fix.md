@@ -39,6 +39,8 @@ Set-Alias python "C:\Users\maylz\AppData\Local\Python\bin\python.exe"
 Скачайте `fix_package/mini_agent.py` и перезапишите `C:\agent\mini_agent.py`
 (старый сначала сохраните: `Copy-Item mini_agent.py mini_agent_v5_backup.py`).
 Эталон v3.2: **37329 Б, SHA256 2fc5b6a2531695e14d37f7cd8aad939fd0c9e1c2361e9f64ef1d8b298ff7c53d**.
+Эталон v3.2.1 (актуальный, 09.11.2026): **38884 Б, SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245** —
+три страховки без смены логики: явный `max_tokens=1024` на ход; журнал `agent_log.md` рядом с файлом (а не в текущей папке запуска); `run_shell` берёт `cwd` только если папка существует. Прогоны 1–2 допустимы на любом из двух эталонов.
 Проверка: `(Get-FileHash mini_agent.py -Algorithm SHA256).Hash`.
 Что добавлено поверх вашего v5: (1) `repeat_penalty=1.0` в теле запроса (+ фолбэк, если
 сервер отвергнет); (2) автоподбор id модели по `/v1/models`, если захардкоженный исчез;

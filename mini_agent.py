@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-mini_agent.py v3.2 — агент поверх LM Studio: текстовый протокол tool-calls,
+mini_agent.py v3.2.1 — агент поверх LM Studio: текстовый протокол tool-calls,
 терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
 Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
 пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
@@ -12,6 +12,13 @@ mini_agent.py v3.2 — агент поверх LM Studio: текстовый п�
 (5) починен эндпоинт выгрузки VLM (/api/v1/models/unload на корне сервера,
 а не /v1/api/v1/...); (6) посчётчик повторов одного вызова: 3-й повтор —
 подсказка в контекст, 4-й — остановка.
+Изменения v3.2.1 (страховки, поведение прежнего кода не меняет): (7) в запрос
+явно передаётся max_tokens=1024 — страховка от «бесконечной» генерации, если в
+пресете LM Studio выставлен большой/неограниченный лимит токенов; (8) журнал
+agent_log.md ищется рядом с этим файлом (C:\\agent), а не в текущей папке
+запуска — раньше при запуске из другой папки журнал писался туда и его
+«не было видно»; (9) run_shell: cwd вне песочницы принимается только если
+папка существует (иначе — тихий возврат в ~/agent_sandbox вместо ошибки).
 
 Режимы:
   (без флагов)          — все действия по ручному подтверждению [y/N]
@@ -51,11 +58,13 @@ MODEL = "qwen2.5-coder-32b-instruct-heretic@q4_k_m"   # API id из /v1/models (
 VLM_MODEL = "qwen2.5-vl-7b-instruct"   # «глаза»: id визуальной модели из /v1/models (флаг --vlm)
 MAX_STEPS = 20
 REQUIRE_CONFIRM = True
-LOG_FILE = "agent_log.md"
+# v3.2.1: журнал рядом с этим файлом (C:\agent), а не в текущей папке запуска
+LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_log.md")
 WORKDIR = os.path.join(os.path.expanduser("~"), "agent_sandbox")
 SHELL_TIMEOUT = 120
 CONTEXT_TOKENS = 32768
 SAFE_TOKENS = int(CONTEXT_TOKENS * 0.75)
+MAX_TOKENS_ANSWER = 1024   # v3.2.1: явный лимит генерации одного хода
 AUTO_MODE = ""          # "", "readonly", "sandbox"
 
 DEFAULT_AUTO_GOAL = (
@@ -170,6 +179,10 @@ def _cut(text: str, limit: int = 8000) -> str:
 
 def run_shell(command: str, cwd: str = "") -> str:
     try:
+        # v3.2.1: cwd принимается только если папка существует; иначе — песочница
+        workdir = WORKDIR
+        if cwd and os.path.isdir(cwd):
+            workdir = cwd
         # v3.2: форсируем UTF-8 в piped-выводе PowerShell, иначе после Win11
         # русские буквы приходят кракозябрами (CP866/CP1251 вместо UTF-8)
         wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
@@ -177,7 +190,7 @@ def run_shell(command: str, cwd: str = "") -> str:
         p = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", wrapped],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=SHELL_TIMEOUT, cwd=cwd or WORKDIR,
+            timeout=SHELL_TIMEOUT, cwd=workdir,
         )
         out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
         return f"[code {p.returncode}]\n{_cut(out)}"
@@ -679,6 +692,7 @@ def main() -> None:
         try:
             resp = client.chat.completions.create(
                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
+                max_tokens=MAX_TOKENS_ANSWER,   # v3.2.1: страховка от «бесконечной» генерации
                 # v3.1: гасим серверный repeat_penalty (пресет 1.1 ломает JSON/код
                 # в tool-calls); 1.0 = без штрафа. Передаётся через extra_body,
                 # т.к. параметр нестандартный для OpenAI-клиента.
@@ -692,6 +706,7 @@ def main() -> None:
             log("repeat_penalty rejected by server, retry without extra_body")
             resp = client.chat.completions.create(
                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
+                max_tokens=MAX_TOKENS_ANSWER,
             )
         msg = resp.choices[0].message
 

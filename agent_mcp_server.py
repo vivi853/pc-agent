@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-agent_mcp_server.py — безопасный MCP-сервер «руки» для чат-режима LM Studio.
+agent_mcp_server.py v1.1 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
 Даёт модели в чате те же возможности и ту же политику, что и mini_agent:
 shell только на чтение, запись только в ~/agent_sandbox, GUI только осмотр.
 Каждый вызов пишется в agent_log.md рядом с этим файлом.
+Изменения v1.1 (по аналогии со страховками mini_agent v3.2/v3.2.1):
+(1) run_shell_read форсирует UTF-8 в выводе PowerShell — лечит кракозябры
+после Win11; (2) явная ловля ImportError pywinauto в get_window_controls
+(раньше при отсутствующем пакете инструмент возвращал сырую ошибку FastMCP).
 
 Установка:   python -m pip install mcp pywinauto pillow
 Подключение: LM Studio -> Model Server -> кнопка mcp.json ->
@@ -76,6 +80,8 @@ def run_shell_read(command: str) -> str:
         return DENY
     if not c.startswith(READONLY_PREFIXES):
         return DENY
+    # v1.1: форсируем UTF-8 в piped-выводе PowerShell (как mini_agent v3.2),
+    # иначе после Win11 русские буквы приходят кракозябрами (CP866/CP1251)
     wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                "chcp 65001 | Out-Null; " + command)
     try:
@@ -222,6 +228,7 @@ def get_window_controls(title_contains: str, control_type: str = "") -> str:
                 break
         return "\n".join(lines) or "[элементы не найдены]"
     except ImportError:
+        # v1.1: явная подсказка вместо сырой ошибки FastMCP (как в list_windows)
         return "[ошибка] pywinauto не установлен: python -m pip install pywinauto pillow"
     except Exception as e:
         return f"[ошибка GUI] {e}"

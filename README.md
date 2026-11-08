@@ -14,14 +14,15 @@ GUI через UI Automation (pywinauto), «глаза» через VLM `qwen2.5
 
 | Файл | Что это |
 |---|---|
-| `mini_agent.py` (v3.2) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, анти-loop, журнал `agent_log.md` |
-| `agent_mcp_server.py` | MCP-сервер «pc-agent» (FastMCP) — те же руки и та же политика для **чат-режима LM Studio** |
+| `mini_agent.py` (v3.2.1) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, анти-loop, журнал `agent_log.md` |
+| `agent_mcp_server.py` (v1.1) | MCP-сервер «pc-agent» (FastMCP) — те же руки и та же политика для **чат-режима LM Studio** |
 | `mcp_pc_agent.json` | Конфиг подключения MCP в LM Studio (абсолютные пути ПК: `C:\Users\maylz\…\python.exe`, `C:\agent\agent_mcp_server.py`) |
 | `chat_system_prompt.txt` | Системный промпт чата LM Studio с MCP-инструментами (политика безопасности) |
 | `test_toolcall.py` (v3.2) | Быстрая проверка связки «сервер + tool calling модели» (оба протокола: нативный и текстовый) |
 | `collect_diag.ps1` | Read-only сборщик диагностики ПК → `diag_packet.txt` (ASCII-only: PowerShell 5.1 без UTF-8 BOM читает .ps1 как CP1251) |
-| `docs/analysis_current.md` | Анализ состояния на 07.11.2026: диагноз «агент замолчал после апгрейда Win11», очередь работ |
+| `docs/analysis_current.md` | Анализ состояния на 07.11.2026 (+дополнение 09.11): диагноз «агент замолчал после апгрейда Win11», очередь работ |
 | `docs/README_fix.md` | Ранбук возобновления v2.1: починка PATH/псевдонимов, 3 пункта LM Studio, прогоны 1–2, самопроверка |
+| `docs/vm_polygon_draft.md` | ЧЕРНОВИК пакета «ВМ-полигон» (VirtualBox, снапшоты, односторонние шары, USB/Рутокен — нет); финализация после зелёных прогонов |
 | `docs/qwen_coder_start_prompt.md` | Стартовый промпт для продолжения работы в Qwen Coder |
 
 ## Установка и запуск (на ПК, Windows)
@@ -57,11 +58,15 @@ powershell -ExecutionPolicy Bypass -File .\collect_diag.ps1
 - Всё рискованное — только на **ВМ-полигон (VirtualBox)**: на этом ПК живут КЭП/Рутокен.
 - Журнал `agent_log.md` не отключать никогда (в git не коммитится, см. `.gitignore`).
 
-## Текущее состояние и очередь работ (на 08.11.2026)
+## Текущее состояние и очередь работ (на 09.11.2026)
 
 Диагноз закрыт: после inplace-апгрейда до Win11 26H2 первой в PATH встала заглушка
 Microsoft Store `WindowsApps\python.exe` — запуски «молчали». Лечится отключением
 псевдонимов (ранбук, шаг 1). Код и сервер пережили апгрейд.
+
+Эталон `mini_agent.py` v3.2.1 (09.11, три страховки поверх v3.2): **38884 Б,
+SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245**
+(прежний эталон v3.2: 37329 Б, SHA256 2fc5b6a2…7c53d — прогоны допустимы на любом).
 
 Открытые хвосты:
 1. Пресет `agent-main-32b`: repeat penalty всё ещё 1.1 → поставить 1.05 + Save (в коде есть страховка `repeat_penalty=1.0`).
