@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-agent_mcp_server.py v1.1 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
+agent_mcp_server.py v1.2 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
 Даёт модели в чате те же возможности и ту же политику, что и mini_agent:
 shell только на чтение, запись только в ~/agent_sandbox, GUI только осмотр.
 Каждый вызов пишется в agent_log.md рядом с этим файлом.
@@ -8,6 +8,13 @@ shell только на чтение, запись только в ~/agent_sandb
 (1) run_shell_read форсирует UTF-8 в выводе PowerShell — лечит кракозябры
 после Win11; (2) явная ловля ImportError pywinauto в get_window_controls
 (раньше при отсутствующем пакете инструмент возвращал сырую ошибку FastMCP).
+Изменения v1.2 (зеркало политики mini_agent v3.2.2, аудит красных линий):
+(3) HARD_DENY_SHELL — жёсткий стоп-лист (КриптоПро/Рутокен/Контур/сертификаты/
+реестр/службы/сеть/установка ПО) проверяется ДО всего остального; совпадение
+отклоняется даже если команда формально начинается с разрешённого префикса
+(напр. Get-Content ...|certutil ...); (4) read_file/list_dir ограничены
+песочницей ~/agent_sandbox и папкой сервера — раньше читали любой файл ПК,
+что противоречало описанию режима «только осмотр».
 
 Установка:   python -m pip install mcp pywinauto pillow
 Подключение: LM Studio -> Model Server -> кнопка mcp.json ->
@@ -43,6 +50,19 @@ BLACKLIST = (
     "wget", "download", "upload", "write-", "erase", "mklink",
     "takeown", "icacls",
 )
+# v1.2: жёсткий стоп-лист красных линий (зеркало mini_agent v3.2.2).
+# Проверяется ПЕРВЫМ: отклоняет команду даже если она начинается с
+# разрешённого префикса (обход через конвейер: Get-Content x | certutil ...).
+HARD_DENY_SHELL = (
+    "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
+    "certutil", "certmgr", "makecert", "pvk2pfx",
+    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
+    "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
+    "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
+    "msiexec", "appx", "winget", "choco", "scoop", "install-module",
+    "format ", "diskpart", "takeown", "icacls", "cipher /",
+    "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
+)
 DENY = ("[авто-отклонено] в чате доступны только читающие команды: Get-CimInstance, "
         "Get-PSDrive, Get-ChildItem, Get-Content, Get-ComputerInfo, Get-Volume, "
         "Get-Process, dir, hostname, whoami, systeminfo — ОДНА команда, без ';', "
@@ -66,6 +86,25 @@ def _in_sandbox(p: str) -> bool:
     return ap == wp or ap.startswith(wp + os.sep)
 
 
+# v1.2: где разрешено ЧИТАТЬ в чат-режиме (зеркало mini_agent v3.2.2):
+# песочница и папка агента (рядом с этим файлом). Путь нормализуется,
+# ".." наружу не выпускает.
+READ_ROOTS = (os.path.abspath(WORKDIR), os.path.abspath(HERE))
+
+
+def _readable(p: str) -> bool:
+    try:
+        ap = os.path.realpath(p or "")
+    except OSError:
+        return False
+    return any(ap == r or ap.startswith(r + os.sep) for r in READ_ROOTS)
+
+
+HARD_DENY_MSG = ("[запрещено] команда затрагивает защищённые зоны ПК "
+                 "(КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка ПО). "
+                 "Это красная линия проекта — выполните действие вручную сами.")
+
+
 # ----------------------------- ИНСТРУМЕНТЫ ----------------------------------
 @mcp.tool()
 def run_shell_read(command: str) -> str:
@@ -74,6 +113,10 @@ def run_shell_read(command: str) -> str:
     запрещены политикой и будут отклонены."""
     log(f"mcp tool_call: run_shell_read {json.dumps(command, ensure_ascii=False)}")
     c = (command or "").lower().strip()
+    # v1.2: стоп-лист красных линий проверяется ПЕРВЫМ (до префиксов/чёрного списка)
+    if any(b in c for b in HARD_DENY_SHELL):
+        log("mcp result: run_shell_read [hard-deny]")
+        return HARD_DENY_MSG
     if not c or any(ch in c for ch in "><;&"):
         return DENY
     if any(b in c for b in BLACKLIST):
@@ -100,8 +143,12 @@ def run_shell_read(command: str) -> str:
 
 @mcp.tool()
 def read_file(path: str) -> str:
-    """Прочитать текстовый файл по указанному пути (только чтение, любая папка)."""
+    """Прочитать текстовый файл (только чтение). Политика v1.2: доступы только
+    песочница C:\\Users\\maylz\\agent_sandbox и папка агента; вне них — отклонение."""
     log(f"mcp tool_call: read_file {json.dumps(path, ensure_ascii=False)}")
+    if not _readable(path):
+        return ("[авто-отклонено] в чат-режиме чтение файлов доступно только "
+                f"внутри {WORKDIR} и {HERE}")
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             return _cut(f.read(), 20000)
@@ -111,8 +158,12 @@ def read_file(path: str) -> str:
 
 @mcp.tool()
 def list_dir(path: str) -> str:
-    """Список содержимого папки (файлы и подпапки с размерами, до 200 записей)."""
+    """Список содержимого папки (файлы и подпапки с размерами, до 200 записей).
+    Политика v1.2: только песочница и папка агента."""
     log(f"mcp tool_call: list_dir {json.dumps(path, ensure_ascii=False)}")
+    if not _readable(path):
+        return ("[авто-отклонено] в чат-режиме просмотр папок доступен только "
+                f"внутри {WORKDIR} и {HERE}")
     try:
         items = []
         for i, e in enumerate(os.scandir(path)):
