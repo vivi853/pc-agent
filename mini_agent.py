@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-mini_agent.py v3.2.1 — агент поверх LM Studio: текстовый протокол tool-calls,
+mini_agent.py v3.2.2 — агент поверх LM Studio: текстовый протокол tool-calls,
 терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
 Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
 пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
@@ -19,6 +19,16 @@ agent_log.md ищется рядом с этим файлом (C:\\agent), а н
 запуска — раньше при запуске из другой папки журнал писался туда и его
 «не было видно»; (9) run_shell: cwd вне песочницы принимается только если
 папка существует (иначе — тихий возврат в ~/agent_sandbox вместо ошибки).
+Изменения v3.2.2 (только усиление политики, логика цикла прежняя):
+(10) ВАЖНО: write_file/make_dir теперь проходят проверку allowed() и в
+ручном режиме — раньше запись вне ~/agent_sandbox была возможна после одного
+«y» (расхождение с MCP-сервером); ручное подтверждение остаётся для всех
+записей; (11) жёстный чёрный список для shell во ВСЕХ режимах (КриптоПро,
+Рутокен/CryptToken, kontur, certutil, reg.exe, sc.exe, netsh, msiexec,
+uninstall и т.п.) — не снимается даже ответом «y»; (12) в авто-режимах
+read_file/list_dir ограничены песочницей и папкой агента (C:\agent), чтобы
+агент не вычитывал личные данные; в ручном режиме чтение по-прежнему
+свободное (под ранбук: packet_for_qwen.txt читается агентом вручную).
 
 Режимы:
   (без флагов)          — все действия по ручному подтверждению [y/N]
@@ -59,7 +69,8 @@ VLM_MODEL = "qwen2.5-vl-7b-instruct"   # «глаза»: id визуальной
 MAX_STEPS = 20
 REQUIRE_CONFIRM = True
 # v3.2.1: журнал рядом с этим файлом (C:\agent), а не в текущей папке запуска
-LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_log.md")
+AGENT_DIR = os.path.dirname(os.path.abspath(__file__))   # v3.2.2: папка агента — тоже зона чтения авто-режимов
+LOG_FILE = os.path.join(AGENT_DIR, "agent_log.md")
 WORKDIR = os.path.join(os.path.expanduser("~"), "agent_sandbox")
 SHELL_TIMEOUT = 120
 CONTEXT_TOKENS = 32768
@@ -73,6 +84,16 @@ DEFAULT_AUTO_GOAL = (
 )
 
 GUI_INSTALL_HINT = "pywinauto не установлен:  python -m pip install pywinauto pillow"
+HARD_DENY_SHELL = (   # v3.2.2: жёсткий стоп-лист — действует во ВСЕХ режимах, «y» не спасает
+    "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
+    "certutil", "certmgr", "makecert", "pvk2pfx",
+    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
+    "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
+    "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
+    "msiexec", "appx", "winget", "choco", "scoop", "install-module",
+    "format ", "diskpart", "takeown", "icacls", "cipher /",
+    "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
+)
 
 SYSTEM_PROMPT = (
     "Ты — агент, управляющий ПК с Windows (PowerShell + UI Automation). Инструменты:\n"
@@ -148,8 +169,26 @@ def _in_sandbox(p: str) -> bool:
     return ap == wp or ap.startswith(wp + os.sep)
 
 
+def _readable_auto(p: str) -> bool:
+    """v3.2.2: в авто-режимах чтение разрешено только из песочницы и папки агента."""
+    ap = os.path.abspath(p or "")
+    for base in (os.path.abspath(WORKDIR), AGENT_DIR):
+        if ap == base or ap.startswith(base + os.sep):
+            return True
+    return False
+
+
 def allowed(name: str, args: dict) -> str:
-    """'ok' | текст причины отказа (в авто-режимах)."""
+    """'ok' | текст причины отказа. v3.2.2: вызывается во ВСЕХ режимах
+    (жёсткие запреты не снимаются даже ручным подтверждением 'y')."""
+    c = ""
+    if name == "run_shell":
+        c = (args.get("command") or "").lower().strip()
+        # v3.2.2: жёсткий стоп-лист — вне зависимости от AUTO_MODE
+        if any(b in c for b in HARD_DENY_SHELL):
+            return ("[запрещено] команда затрагивает защищённые зоны ПК "
+                    "(КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка ПО). "
+                    "Это красная линия проекта — выполните действие вручную сами.")
     if not AUTO_MODE:
         return "ok"
     if name in GUI_READ:
@@ -157,13 +196,15 @@ def allowed(name: str, args: dict) -> str:
     if name in GUI_WRITE:
         return AUTO_DENY_GUI
     if name in ("read_file", "list_dir"):
-        return "ok"
+        # v3.2.2: авто-режимы читают только песочницу и папку агента
+        return "ok" if _readable_auto(args.get("path", "")) else (
+            "[авто-отклонено] в авто-режимах чтение доступно только внутри "
+            "~/agent_sandbox и папки агента (C:\\agent)")
     if name in ("write_file", "make_dir"):
         if AUTO_MODE == "readonly":
             return "[авто-отклонено] в режиме только чтения запись запрещена"
         return "ok" if _in_sandbox(args.get("path", "")) else AUTO_DENY_WRITE
     if name == "run_shell":
-        c = (args.get("command") or "").lower().strip()
         if not c or any(ch in c for ch in "><;&"):
             return AUTO_DENY_SHELL
         if any(b in c for b in BLACKLIST):
@@ -620,13 +661,16 @@ def _call_tool(fn, args: dict) -> str:
 
 def execute_one(name: str, args: dict) -> str:
     log(f"tool_call: {name} {json.dumps(args, ensure_ascii=False)}")
+    # v3.2.2: политика проверяется ВСЕГДА (жёсткие запреты не обходятся «y»),
+    # в ручном режиме дополнительно — ручное подтверждение
+    deny = allowed(name, args)
+    if deny != "ok":
+        print("    [политика]: ОТКЛОНЕНО")
+        log(f"{'auto-' + AUTO_MODE if AUTO_MODE else 'policy'}: deny {name}")
+        return deny
     if AUTO_MODE:
-        deny = allowed(name, args)
-        ok = deny == "ok"
-        print("    [авто-режим]: " + ("разрешено" if ok else "ОТКЛОНЕНО"))
-        log(f"auto-{AUTO_MODE}: {'allow' if ok else 'deny'} {name}")
-        if not ok:
-            return deny
+        print("    [авто-режим]: разрешено")
+        log(f"auto-{AUTO_MODE}: allow {name}")
     elif REQUIRE_CONFIRM and not confirm(name, args):
         return "[отклонено пользователем] операция НЕ выполнена"
     fn = EXECUTORS.get(name)
