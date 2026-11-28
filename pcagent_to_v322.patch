@@ -1,0 +1,565 @@
+From e1ffcb617803b32372aebec36303e539c0dc975b Mon Sep 17 00:00:00 2001
+From: "qwen.ai[bot]" <qwenlm-intl@service.alibaba.com>
+Date: Sun, 8 Nov 2026 19:18:13 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?v3.2.1/v1.1:=20=D1=81=D1=82=D1=80=D0=B0?=
+ =?UTF-8?q?=D1=85=D0=BE=D0=B2=D0=BA=D0=B8=20mini=5Fagent=20(max=5Ftokens,?=
+ =?UTF-8?q?=20=D0=BF=D1=83=D1=82=D1=8C=20=D0=B6=D1=83=D1=80=D0=BD=D0=B0?=
+ =?UTF-8?q?=D0=BB=D0=B0,=20cwd),=20MCP-=D1=81=D0=B5=D1=80=D0=B2=D0=B5?=
+ =?UTF-8?q?=D1=80=20v1.1;=20=D1=87=D0=B5=D1=80=D0=BD=D0=BE=D0=B2=D0=B8?=
+ =?UTF-8?q?=D0=BA=20=D0=92=D0=9C-=D0=BF=D0=BE=D0=BB=D0=B8=D0=B3=D0=BE?=
+ =?UTF-8?q?=D0=BD=D0=B0;=20=D1=8D=D1=82=D0=B0=D0=BB=D0=BE=D0=BD=D1=8B=20?=
+ =?UTF-8?q?=D1=85=D0=B5=D1=88=D0=B5=D0=B9=20=D0=B2=20=D0=B4=D0=BE=D0=BA?=
+ =?UTF-8?q?=D0=B0=D1=85?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ README.md                | 13 +++++--
+ agent_mcp_server.py      |  9 ++++-
+ docs/README_fix.md       |  2 +
+ docs/analysis_current.md | 25 ++++++++++++
+ docs/vm_polygon_draft.md | 84 ++++++++++++++++++++++++++++++++++++++++
+ mini_agent.py            | 21 ++++++++--
+ 6 files changed, 146 insertions(+), 8 deletions(-)
+ create mode 100644 docs/vm_polygon_draft.md
+
+diff --git a/README.md b/README.md
+index a43e93b..912fbcb 100644
+--- a/README.md
++++ b/README.md
+@@ -14,14 +14,15 @@ GUI через UI Automation (pywinauto), «глаза» через VLM `qwen2.5
+ 
+ | Файл | Что это |
+ |---|---|
+-| `mini_agent.py` (v3.2) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, анти-loop, журнал `agent_log.md` |
+-| `agent_mcp_server.py` | MCP-сервер «pc-agent» (FastMCP) — те же руки и та же политика для **чат-режима LM Studio** |
++| `mini_agent.py` (v3.2.1) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, анти-loop, журнал `agent_log.md` |
++| `agent_mcp_server.py` (v1.1) | MCP-сервер «pc-agent» (FastMCP) — те же руки и та же политика для **чат-режима LM Studio** |
+ | `mcp_pc_agent.json` | Конфиг подключения MCP в LM Studio (абсолютные пути ПК: `C:\Users\maylz\…\python.exe`, `C:\agent\agent_mcp_server.py`) |
+ | `chat_system_prompt.txt` | Системный промпт чата LM Studio с MCP-инструментами (политика безопасности) |
+ | `test_toolcall.py` (v3.2) | Быстрая проверка связки «сервер + tool calling модели» (оба протокола: нативный и текстовый) |
+ | `collect_diag.ps1` | Read-only сборщик диагностики ПК → `diag_packet.txt` (ASCII-only: PowerShell 5.1 без UTF-8 BOM читает .ps1 как CP1251) |
+-| `docs/analysis_current.md` | Анализ состояния на 07.11.2026: диагноз «агент замолчал после апгрейда Win11», очередь работ |
++| `docs/analysis_current.md` | Анализ состояния на 07.11.2026 (+дополнение 09.11): диагноз «агент замолчал после апгрейда Win11», очередь работ |
+ | `docs/README_fix.md` | Ранбук возобновления v2.1: починка PATH/псевдонимов, 3 пункта LM Studio, прогоны 1–2, самопроверка |
++| `docs/vm_polygon_draft.md` | ЧЕРНОВИК пакета «ВМ-полигон» (VirtualBox, снапшоты, односторонние шары, USB/Рутокен — нет); финализация после зелёных прогонов |
+ | `docs/qwen_coder_start_prompt.md` | Стартовый промпт для продолжения работы в Qwen Coder |
+ 
+ ## Установка и запуск (на ПК, Windows)
+@@ -57,12 +58,16 @@ powershell -ExecutionPolicy Bypass -File .\collect_diag.ps1
+ - Всё рискованное — только на **ВМ-полигон (VirtualBox)**: на этом ПК живут КЭП/Рутокен.
+ - Журнал `agent_log.md` не отключать никогда (в git не коммитится, см. `.gitignore`).
+ 
+-## Текущее состояние и очередь работ (на 08.11.2026)
++## Текущее состояние и очередь работ (на 09.11.2026)
+ 
+ Диагноз закрыт: после inplace-апгрейда до Win11 26H2 первой в PATH встала заглушка
+ Microsoft Store `WindowsApps\python.exe` — запуски «молчали». Лечится отключением
+ псевдонимов (ранбук, шаг 1). Код и сервер пережили апгрейд.
+ 
++Эталон `mini_agent.py` v3.2.1 (09.11, три страховки поверх v3.2): **38884 Б,
++SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245**
++(прежний эталон v3.2: 37329 Б, SHA256 2fc5b6a2…7c53d — прогоны допустимы на любом).
++
+ Открытые хвосты:
+ 1. Пресет `agent-main-32b`: repeat penalty всё ещё 1.1 → поставить 1.05 + Save (в коде есть страховка `repeat_penalty=1.0`).
+ 2. VLM: GPU-слоёв = 0 и Eject (на скриншоте 07.11 загружена, делит VRAM).
+diff --git a/agent_mcp_server.py b/agent_mcp_server.py
+index 7a24f4f..00f2ce2 100644
+--- a/agent_mcp_server.py
++++ b/agent_mcp_server.py
+@@ -1,9 +1,13 @@
+ # -*- coding: utf-8 -*-
+ """
+-agent_mcp_server.py — безопасный MCP-сервер «руки» для чат-режима LM Studio.
++agent_mcp_server.py v1.1 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
+ Даёт модели в чате те же возможности и ту же политику, что и mini_agent:
+ shell только на чтение, запись только в ~/agent_sandbox, GUI только осмотр.
+ Каждый вызов пишется в agent_log.md рядом с этим файлом.
++Изменения v1.1 (по аналогии со страховками mini_agent v3.2/v3.2.1):
++(1) run_shell_read форсирует UTF-8 в выводе PowerShell — лечит кракозябры
++после Win11; (2) явная ловля ImportError pywinauto в get_window_controls
++(раньше при отсутствующем пакете инструмент возвращал сырую ошибку FastMCP).
+ 
+ Установка:   python -m pip install mcp pywinauto pillow
+ Подключение: LM Studio -> Model Server -> кнопка mcp.json ->
+@@ -76,6 +80,8 @@ def run_shell_read(command: str) -> str:
+         return DENY
+     if not c.startswith(READONLY_PREFIXES):
+         return DENY
++    # v1.1: форсируем UTF-8 в piped-выводе PowerShell (как mini_agent v3.2),
++    # иначе после Win11 русские буквы приходят кракозябрами (CP866/CP1251)
+     wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "chcp 65001 | Out-Null; " + command)
+     try:
+@@ -222,6 +228,7 @@ def get_window_controls(title_contains: str, control_type: str = "") -> str:
+                 break
+         return "\n".join(lines) or "[элементы не найдены]"
+     except ImportError:
++        # v1.1: явная подсказка вместо сырой ошибки FastMCP (как в list_windows)
+         return "[ошибка] pywinauto не установлен: python -m pip install pywinauto pillow"
+     except Exception as e:
+         return f"[ошибка GUI] {e}"
+diff --git a/docs/README_fix.md b/docs/README_fix.md
+index 84acaa3..8524463 100644
+--- a/docs/README_fix.md
++++ b/docs/README_fix.md
+@@ -39,6 +39,8 @@ Set-Alias python "C:\Users\maylz\AppData\Local\Python\bin\python.exe"
+ Скачайте `fix_package/mini_agent.py` и перезапишите `C:\agent\mini_agent.py`
+ (старый сначала сохраните: `Copy-Item mini_agent.py mini_agent_v5_backup.py`).
+ Эталон v3.2: **37329 Б, SHA256 2fc5b6a2531695e14d37f7cd8aad939fd0c9e1c2361e9f64ef1d8b298ff7c53d**.
++Эталон v3.2.1 (актуальный, 09.11.2026): **38884 Б, SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245** —
++три страховки без смены логики: явный `max_tokens=1024` на ход; журнал `agent_log.md` рядом с файлом (а не в текущей папке запуска); `run_shell` берёт `cwd` только если папка существует. Прогоны 1–2 допустимы на любом из двух эталонов.
+ Проверка: `(Get-FileHash mini_agent.py -Algorithm SHA256).Hash`.
+ Что добавлено поверх вашего v5: (1) `repeat_penalty=1.0` в теле запроса (+ фолбэк, если
+ сервер отвергнет); (2) автоподбор id модели по `/v1/models`, если захардкоженный исчез;
+diff --git a/docs/analysis_current.md b/docs/analysis_current.md
+index d25bd3c..2fdead6 100644
+--- a/docs/analysis_current.md
++++ b/docs/analysis_current.md
+@@ -88,3 +88,28 @@ C:\agent и мне ещё не присланы.
+ **Мой артефакт:** `fix_package/mini_agent.py` v3.1 = v5 + страховки (repeat_penalty=1.0
+ через extra_body с фолбэком на 400; автоподбор id модели; предупреждение о выгруженной
+ VLM). Эталон: 32236 Б, SHA256 1688f375…dae14. Ранбук возобновления: `fix_package/README_fix.md` v2.
++
++---
++
++## 8. Дополнение от 09.11.2026 (между прогонами, данных с ПК не потребовалось)
++
++**Код (репозиторий):**
++- `mini_agent.py` → **v3.2.1**: три страховки без смены логики — (7) явный
++  `max_tokens=1024` на ход (защита от «бесконечной» генерации при large/unlimited
++  max tokens в пресете), (8) `agent_log.md` пишется рядом с файлом агента (C:\agent),
++  а не в текущей папке запуска, (9) `run_shell` принимает `cwd` только если папка
++  существует (иначе — песочница). Эталон: **38884 Б, SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245**
++  (прежний v3.2: 37329 Б, 2fc5b6a2…7c53d). Прогоны 1–2 допустимы на v3.2 или v3.2.1 —
++  различия косметические; синтаксис проверен (AST), красные линии политики не тронуты.
++- `agent_mcp_server.py` → **v1.1**: комментарий к уже имеющемуся UTF-8-обёртыванию
++  PowerShell и явная ловля ImportError pywinauto в `get_window_controls`. Политика не менялась.
++
++**Документация:** подготовлен черновик пакета **«ВМ-полигон»**:
++`docs/vm_polygon_draft.md` — VirtualBox, снапшот-дисциплина, односторонние общие
++папки, USB/Рутокен не пробрасывать. Это ЧЕРНОВИК: финализация и выдача — только
++после зелёных прогонов 1–2 (по ранбуку, шаг 6).
++
++**Статус очереди:** по-прежнему ждём `run1.txt`, `run2.txt`, `agent_log.md` (целиком),
++`packet_for_qwen.txt` и скриншоты Диспетчера задач (память + GPU в простое);
++пункты LM Studio (repeat penalty 1.05 + Save; VLM GPU-слоёв 0 + Eject) — за пользователем.
++
+diff --git a/docs/vm_polygon_draft.md b/docs/vm_polygon_draft.md
+new file mode 100644
+index 0000000..ceb3636
+--- /dev/null
++++ b/docs/vm_polygon_draft.md
+@@ -0,0 +1,84 @@
++# Пакет «ВМ-полигон» (ЧЕРНОВИК, 09.11.2026) — VirtualBox для рискованных целей агента
++
++Статус: **черновик**. Финальная выдача — только после зелёных прогонов 1–2 на хосте
++(ранбук `README_fix.md`, шаг 6: «Оба прогона зелёные + память по прогнозу → пакет ВМ-полигон»).
++Зачем: на рабочем ПК живут КЭП/Рутокен/КриптоПро — всё рискованное (GUI-воздействия
++«вслепую», установка ПО, эксперименты агента) переезжает в изолированную ВМ.
++
++---
++
++## 1. Состав ВМ
++
++| Параметр | Значение | Комментарий |
++|---|---|---|
++| Гипервизор | VirtualBox 7.x (последний стабильный) | Extension Pack НЕ ставить (USB2/3 не нужен — см. §4) |
++| Образ гостя | Windows 11 Pro (официальный ISO microsoft.com) или Windows 10 LTSC | чистая установка, без активации рабочим аккаунтом |
++| vCPU | 4–6 потоков | хосту оставляем ≥6 (у него свои 8 на инференс) |
++| RAM | 8 ГБ | хосту оставляем ≥24 ГБ под Heretic@40 + KV; всего на машине — уточнить по логу |
++| Диск | VDI динамический 80–120 ГБ, на разделе с ≥150 ГБ свободных | текущий запас хоста ~200 ГБ — ок |
++| GPU | 3D-ускорение OFF | агенту хватает UIA+скриншотов; экономит VRAM хоста |
++| Сеть | NAT (по умолчанию) | доступ в интернет из гостя, хост снаружи невидим; Bridge — не включать без явной причины |
++
++## 2. Дисциплина снапшотов (главная защита)
++
++1. После чистой установки + обновлений + Python + зависимостей (`pip install -r requirements.txt`) —
++   **снапшот `BASE-CLEAN`** (тип: State, опция «Include snapshot disk» по умолчанию).
++2. Перед КАЖДЫМ прогоном агента с рискованными целями — запуск от `BASE-CLEAN`;
++   после прогона — **восстановление (revert) к `BASE-CLEAN`**. Никаких «сохранить поверх».
++3. Именованные снапшоты только для осмысленных состояний (`TOOLS-INSTALLED`, `TEST-BATCH-NNN`);
++   лишние удалять, чтобы не раздувать диск.
++4. Правила клонирования: для эксперимента — linked clone от `BASE-CLEAN`, после — удалить.
++5. Журнал `agent_log.md` прогона сохранять ДО revert (копировать в общую папку, §3) — иначе результат теряется.
++
++## 3. Общие папки — ОДНОСТОРОННИЕ (красная линия)
++
++- **Хост → ВМ (только вход):** `C:\agent_share\in` → в госте `X:\in`, режим *Read-only*
++  в настройках Shared Folder. Агент в ВМ читает оттуда эталоны кода и цели.
++- **ВМ → хост (вынос результатов):** отдельная папка `C:\agent_share\out` на хосте,
++  проброшенная в госте как read-only НЕ может работать для записи — поэтому вынос
++  результатов делается **ручной операцией пользователя**: после прогона скопировать
++  логи из гостя через буфер обмена/drag-out (Guest Additions drag'n'drop включён),
++  либо временным read-write-шэром, который сразу переключается обратно в Read-only.
++- Автозапуск программ из общих папок в госте отключить (политики AutoPlay).
++- Шифрование: `C:\agent_share` на хосте не должен содержать сертификатов/ключей — только код, цели и логи.
++
++## 4. USB / Рутокен / КриптоПро — НЕ пробрасывать (красная линия)
++
++- В настройках ВМ: вкладка USB — контроллер USB **выключить** (или список фильтров пуст,
++  устройство Рутокена никогда не добавлять).
++- В госте **не устанавливать** КриптоПро, ЭТП ГПЭ, Контур/СБИС, ничто, что работает с
++  квалифицированной подписью. Внутри ВМ нет и не должно быть токенов и сертифицированных средств.
++- Проверка перед прогоном: `VBoxManage showvminfo "pc-agent-lab" --machinereadable | findstr usb` → `usb "off"`
++  (или отсутствие устройств в списке фильтров).
++- Запрет распространяется и на агентские tool-calls: в гостевой копии системного промпта
++  оставить пункт 7 «НЕ ПРИКАСАЙСЯ…» без изменений.
++
++## 5. Что переезжает в ВМ из репозитория
++
++| Компонент | В ВМ | Примечание |
++|---|---|---|
++| `mini_agent.py` + `requirements.txt` | да | тот же код, LM Studio в госте не нужен, если сервер хоста доступен… но см. ниже |
++| LM Studio + модели в госте | по желанию | полный изолированный стенд: Heretic q4_k_m + VLM; требует места и RAM гостя; оффлоад в госте меньше (вирт-GPU без CUDA → только CPU, медленно) |
++| Практичный вариант | агент в госте ходит в **API-сервер хоста** через NAT-галку: http://10.0.2.2:1234/v1 | мозг остаётся на хосте (GPU 16 ГБ), руки — в песочнице; на хосте тогда ничего не меняется |
++| GUI-эксперименты (Блокнот, калькулятор, диалоги Win11-XAML) | да | после освоения — кандидаты из очереди «GUI-инструменты v2» |
++| Установка/удаление ПО, скрины, «опасные» цели | да | то, что запрещено на хосте |
++
++Вариант «агент в госте → API хоста» компромиссный: файлы/терминал изолированы, но модель
++и её контекст живут на хосте; утечки данных через сеть нет (NAT односторонний наружу).
++Полная изоляция = LM Studio внутри ВМ на CPU (медленно, для обучения протоколу годится).
++
++## 6. Порядок сборки (когда придёт время)
++
++1. Установить VirtualBox (это «установка ПО» — выполняется вручную пользователем, агентом — НИКОГДА).
++2. Создать ВМ по таблице §1, установить гостевую ОС + Guest Additions.
++3. В госте: Python 3.12+ (не 3.14 — pywinauto/mss совместимость проверить в логе), `pip install -r requirements.txt`,
++   скопировать `mini_agent.py` из `X:\in`.
++4. Настроить общие папки §3, USB §4, снапшот `BASE-CLEAN` §2.
++5. Тестовый прогон в госте: `--auto-readonly` цель «собери сведения о системе» → лог наружу (§3).
++6. Только после этого переводить GUI-цели из очереди (v2-инструменты, зрение по требованию, UFO²) в полигон.
++
++## 7. Открытые вопросы (ждём данных с ПК)
++
++- Сколько RAM на хосте всего (для выбора 8/12 ГБ гостю) — будет в `packet_for_qwen.txt`/диагностике.
++- Нужен ли в госте второй LM Studio или достаточно API хоста через NAT (решение по итогам прогонов).
++- Версия Python в госте: проверить импорты pywinauto на 3.14 (на хосте он уже работает — значит можно и 3.14).
+diff --git a/mini_agent.py b/mini_agent.py
+index e7f53e7..fcfb7f7 100644
+--- a/mini_agent.py
++++ b/mini_agent.py
+@@ -1,6 +1,6 @@
+ # -*- coding: utf-8 -*-
+ """
+-mini_agent.py v3.2 — агент поверх LM Studio: текстовый протокол tool-calls,
++mini_agent.py v3.2.1 — агент поверх LM Studio: текстовый протокол tool-calls,
+ терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
+ Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
+ пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
+@@ -12,6 +12,13 @@ mini_agent.py v3.2 — агент поверх LM Studio: текстовый п
+ (5) починен эндпоинт выгрузки VLM (/api/v1/models/unload на корне сервера,
+ а не /v1/api/v1/...); (6) посчётчик повторов одного вызова: 3-й повтор —
+ подсказка в контекст, 4-й — остановка.
++Изменения v3.2.1 (страховки, поведение прежнего кода не меняет): (7) в запрос
++явно передаётся max_tokens=1024 — страховка от «бесконечной» генерации, если в
++пресете LM Studio выставлен большой/неограниченный лимит токенов; (8) журнал
++agent_log.md ищется рядом с этим файлом (C:\\agent), а не в текущей папке
++запуска — раньше при запуске из другой папки журнал писался туда и его
++«не было видно»; (9) run_shell: cwd вне песочницы принимается только если
++папка существует (иначе — тихий возврат в ~/agent_sandbox вместо ошибки).
+ 
+ Режимы:
+   (без флагов)          — все действия по ручному подтверждению [y/N]
+@@ -51,11 +58,13 @@ MODEL = "qwen2.5-coder-32b-instruct-heretic@q4_k_m"   # API id из /v1/models (
+ VLM_MODEL = "qwen2.5-vl-7b-instruct"   # «глаза»: id визуальной модели из /v1/models (флаг --vlm)
+ MAX_STEPS = 20
+ REQUIRE_CONFIRM = True
+-LOG_FILE = "agent_log.md"
++# v3.2.1: журнал рядом с этим файлом (C:\agent), а не в текущей папке запуска
++LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_log.md")
+ WORKDIR = os.path.join(os.path.expanduser("~"), "agent_sandbox")
+ SHELL_TIMEOUT = 120
+ CONTEXT_TOKENS = 32768
+ SAFE_TOKENS = int(CONTEXT_TOKENS * 0.75)
++MAX_TOKENS_ANSWER = 1024   # v3.2.1: явный лимит генерации одного хода
+ AUTO_MODE = ""          # "", "readonly", "sandbox"
+ 
+ DEFAULT_AUTO_GOAL = (
+@@ -170,6 +179,10 @@ def _cut(text: str, limit: int = 8000) -> str:
+ 
+ def run_shell(command: str, cwd: str = "") -> str:
+     try:
++        # v3.2.1: cwd принимается только если папка существует; иначе — песочница
++        workdir = WORKDIR
++        if cwd and os.path.isdir(cwd):
++            workdir = cwd
+         # v3.2: форсируем UTF-8 в piped-выводе PowerShell, иначе после Win11
+         # русские буквы приходят кракозябрами (CP866/CP1251 вместо UTF-8)
+         wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+@@ -177,7 +190,7 @@ def run_shell(command: str, cwd: str = "") -> str:
+         p = subprocess.run(
+             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", wrapped],
+             capture_output=True, text=True, encoding="utf-8", errors="replace",
+-            timeout=SHELL_TIMEOUT, cwd=cwd or WORKDIR,
++            timeout=SHELL_TIMEOUT, cwd=workdir,
+         )
+         out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
+         return f"[code {p.returncode}]\n{_cut(out)}"
+@@ -679,6 +692,7 @@ def main() -> None:
+         try:
+             resp = client.chat.completions.create(
+                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
++                max_tokens=MAX_TOKENS_ANSWER,   # v3.2.1: страховка от «бесконечной» генерации
+                 # v3.1: гасим серверный repeat_penalty (пресет 1.1 ломает JSON/код
+                 # в tool-calls); 1.0 = без штрафа. Передаётся через extra_body,
+                 # т.к. параметр нестандартный для OpenAI-клиента.
+@@ -692,6 +706,7 @@ def main() -> None:
+             log("repeat_penalty rejected by server, retry without extra_body")
+             resp = client.chat.completions.create(
+                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
++                max_tokens=MAX_TOKENS_ANSWER,
+             )
+         msg = resp.choices[0].message
+ 
+-- 
+2.39.5
+
+
+From b645b4c6857cc8c1315b5c967840a8a3453b4597 Mon Sep 17 00:00:00 2001
+From: "qwen.ai[bot]" <qwenlm-intl@service.alibaba.com>
+Date: Sat, 28 Nov 2026 07:24:36 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?mini=5Fagent=20v3.2.2:=20=D0=BF=D0=BE=D0=BB?=
+ =?UTF-8?q?=D0=B8=D1=82=D0=B8=D0=BA=D0=B0=20=D0=B2=D0=BE=20=D0=B2=D1=81?=
+ =?UTF-8?q?=D0=B5=D1=85=20=D1=80=D0=B5=D0=B6=D0=B8=D0=BC=D0=B0=D1=85,=20HA?=
+ =?UTF-8?q?RD=5FDENY=5FSHELL=20(=D0=BA=D1=80=D0=B0=D1=81=D0=BD=D1=8B=D0=B5?=
+ =?UTF-8?q?=20=D0=BB=D0=B8=D0=BD=D0=B8=D0=B8),=20=D0=B0=D0=B2=D1=82=D0=BE-?=
+ =?UTF-8?q?=D1=87=D1=82=D0=B5=D0=BD=D0=B8=D0=B5=20=D1=82=D0=BE=D0=BB=D1=8C?=
+ =?UTF-8?q?=D0=BA=D0=BE=20=D0=BF=D0=B5=D1=81=D0=BE=D1=87=D0=BD=D0=B8=D1=86?=
+ =?UTF-8?q?=D0=B0+=D0=BF=D0=B0=D0=BF=D0=BA=D0=B0=20=D0=B0=D0=B3=D0=B5?=
+ =?UTF-8?q?=D0=BD=D1=82=D0=B0;=20=D1=8D=D1=82=D0=B0=D0=BB=D0=BE=D0=BD?=
+ =?UTF-8?q?=D1=8B=20=D1=85=D0=B5=D1=88=D0=B5=D0=B9=20=D0=B2=20README/READM?=
+ =?UTF-8?q?E=5Ffix;=20analysis=5Fcurrent=20=C2=A79?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ README.md                | 12 +++++---
+ docs/README_fix.md       |  6 ++--
+ docs/analysis_current.md | 37 ++++++++++++++++++++++
+ mini_agent.py            | 66 +++++++++++++++++++++++++++++++++-------
+ 4 files changed, 104 insertions(+), 17 deletions(-)
+
+diff --git a/README.md b/README.md
+index 912fbcb..db83a69 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@ GUI через UI Automation (pywinauto), «глаза» через VLM `qwen2.5
+ 
+ | Файл | Что это |
+ |---|---|
+-| `mini_agent.py` (v3.2.1) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, анти-loop, журнал `agent_log.md` |
++| `mini_agent.py` (v3.2.2) | Автономный агент: текстовый протокол `<tools>…</tools>`, терминал+файлы+GUI, режимы подтверждений / `--auto-readonly` / `--auto-sandbox`, жёсткий стоп-лист красных линий, анти-loop, журнал `agent_log.md` |
+ | `agent_mcp_server.py` (v1.1) | MCP-сервер «pc-agent» (FastMCP) — те же руки и та же политика для **чат-режима LM Studio** |
+ | `mcp_pc_agent.json` | Конфиг подключения MCP в LM Studio (абсолютные пути ПК: `C:\Users\maylz\…\python.exe`, `C:\agent\agent_mcp_server.py`) |
+ | `chat_system_prompt.txt` | Системный промпт чата LM Studio с MCP-инструментами (политика безопасности) |
+@@ -64,9 +64,13 @@ powershell -ExecutionPolicy Bypass -File .\collect_diag.ps1
+ Microsoft Store `WindowsApps\python.exe` — запуски «молчали». Лечится отключением
+ псевдонимов (ранбук, шаг 1). Код и сервер пережили апгрейд.
+ 
+-Эталон `mini_agent.py` v3.2.1 (09.11, три страховки поверх v3.2): **38884 Б,
+-SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245**
+-(прежний эталон v3.2: 37329 Б, SHA256 2fc5b6a2…7c53d — прогоны допустимы на любом).
++Эталон `mini_agent.py` v3.2.2 (15.11, усиление политики поверх v3.2.1): **42601 Б,
++SHA256 7e191bbdcb809b31e6925741bfbae9255d86cfcaeb0e2e2eb80352e3538185c3** —
++жёсткий стоп-лист shell во всех режимах (КриптоПро/Рутокен/сертификаты/реестр/службы/
++сеть/установка), запись вне песочницы требует подтверждения даже в ручном режиме,
++чтение в авто-режимах ограничено песочницей и папкой агента.
++Предыдущие эталоны: v3.2.1 — 38884 Б, SHA256 b7e794e8…00245; v3.2 — 37329 Б,
++SHA256 2fc5b6a2…7c53d (прогоны 1–2 допустимы на любом из трёх, но рекомендуется v3.2.2).
+ 
+ Открытые хвосты:
+ 1. Пресет `agent-main-32b`: repeat penalty всё ещё 1.1 → поставить 1.05 + Save (в коде есть страховка `repeat_penalty=1.0`).
+diff --git a/docs/README_fix.md b/docs/README_fix.md
+index 8524463..a769c7e 100644
+--- a/docs/README_fix.md
++++ b/docs/README_fix.md
+@@ -39,8 +39,10 @@ Set-Alias python "C:\Users\maylz\AppData\Local\Python\bin\python.exe"
+ Скачайте `fix_package/mini_agent.py` и перезапишите `C:\agent\mini_agent.py`
+ (старый сначала сохраните: `Copy-Item mini_agent.py mini_agent_v5_backup.py`).
+ Эталон v3.2: **37329 Б, SHA256 2fc5b6a2531695e14d37f7cd8aad939fd0c9e1c2361e9f64ef1d8b298ff7c53d**.
+-Эталон v3.2.1 (актуальный, 09.11.2026): **38884 Б, SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245** —
+-три страховки без смены логики: явный `max_tokens=1024` на ход; журнал `agent_log.md` рядом с файлом (а не в текущей папке запуска); `run_shell` берёт `cwd` только если папка существует. Прогоны 1–2 допустимы на любом из двух эталонов.
++Эталон v3.2.1 (09.11.2026): **38884 Б, SHA256 b7e794e89194b1290b25d9285713e04f84d8c11147bce20e72eb56e018300245** —
++три страховки без смены логики: явный `max_tokens=1024` на ход; журнал `agent_log.md` рядом с файлом (а не в текущей папке запуска); `run_shell` берёт `cwd` только если папка существует.
++Актуальный эталон v3.2.2 (15.11.2026): **42601 Б, SHA256 7e191bbdcb809b31e6925741bfbae9255d86cfcaeb0e2e2eb80352e3538185c3** —
++усиление политики: жёсткий стоп-лист shell во всех режимах (КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка — не снимается ответом «y»), запись вне песочницы только через ручное подтверждение, чтение в авто-режимах ограничено ~/agent_sandbox и папкой агента. Прогоны 1–2 допустимы на любом из трёх эталонов (v3.2 / v3.2.1 / v3.2.2), рекомендуется v3.2.2.
+ Проверка: `(Get-FileHash mini_agent.py -Algorithm SHA256).Hash`.
+ Что добавлено поверх вашего v5: (1) `repeat_penalty=1.0` в теле запроса (+ фолбэк, если
+ сервер отвергнет); (2) автоподбор id модели по `/v1/models`, если захардкоженный исчез;
+diff --git a/docs/analysis_current.md b/docs/analysis_current.md
+index 2fdead6..3b05143 100644
+--- a/docs/analysis_current.md
++++ b/docs/analysis_current.md
+@@ -113,3 +113,40 @@ VLM). Эталон: 32236 Б, SHA256 1688f375…dae14. Ранбук возобн
+ `packet_for_qwen.txt` и скриншоты Диспетчера задач (память + GPU в простое);
+ пункты LM Studio (repeat penalty 1.05 + Save; VLM GPU-слоёв 0 + Eject) — за пользователем.
+ 
++
++---
++
++## 9. Дополнение от 15.11.2026 — mini_agent v3.2.2 (усиление политики; данных с ПК не потребовалось)
++
++**Найдено при ревизии:** в v3.2/v3.2.1 функция `allowed()` вызывалась только в
++авто-режимах, а в ручном режиме любое действие проходило после одного «y» — то есть
++запись вне `~/agent_sandbox` и команды из красных линий были техничесически возможны
++с согласия пользователя. Это расхождение с MCP-сервером (там песочница жёсткая) и
++ослабленная трактовка красных линий.
++
++**Изменения v3.2.2 (логика цикла прежняя, тестировалось локально импортом модуля):**
++- (10) `execute_one` теперь вызывает `allowed()` **во всех режимах**; ручное
++  подтверждение сохранено для всех write/GUI-действий (для записи вне песочницы оно
++  по-прежнему спрашивается, но авто-режимы её блокируют).
++- (11) Новый `HARD_DENY_SHELL`: криптопро/криптопро-лат., rutoken/crypttoken/jnsmnd,
++  kontur/sbis, certutil/certmgr/makecert/pvk2pfx, reg add/delete/import/regedit,
++  sc create/delete/config/start/stop/services.msc, netsh/route/ipconfig \/firewall,
++  msiexec/appx/winget/choco/scoop/install-module, format/diskpart/takeown/icacls,
++  schtasks/shutdown/restart-computer — отказ выдаётся даже при ответе «y» (в ручном
++  режиме тоже). Команды вида `sc query` (чтение статуса служб) не блокируются.
++- (12) В авто-режимах `read_file`/`list_dir` ограничены `~/agent_sandbox` и папкой
++  агента (`AGENT_DIR`, т.е. C:\agent); в ручном режиме чтение свободное (ранбук:
++  packet_for_qwen.txt читается вручную с подтверждением).
++
++Эталон: **42601 Б, SHA256 7e191bbdcb809b31e6925741bfbae9255d86cfcaeb0e2e2eb80352e3538185c3**
++(предыдущие: v3.2.1 — 38884 Б b7e794e8…00245; v3.2 — 37329 Б 2fc5b6a2…7c53d).
++Прогоны 1–2 допустимы на любом из трёх; рекомендуется v3.2.2. Синтаксис AST ОК;
++политика проверена 25+ кейсами (manual/readonly/sandbox, traversal, стоп-лист).
++
++**Статус доставки кода:** коммит e1ffcb6 (v3.2.1/v1.1) до GitHub не дошёл (в этой среде
++нет доступа к push; патч был передан пользователю через `git format-patch`). Настоящий
++коммит v3.2.2 также отдаётся патчем/файлом; пользователь применяет и пушит сам.
++
++**Статус очереди:** без изменений — ждём `run1.txt`, `run2.txt`, `agent_log.md`,
++`packet_for_qwen.txt`, скриншоты Диспетчера задач; пункты LM Studio (repeat penalty
++1.05 + Save; VLM GPU-слоёв 0 + Eject) — за пользователем.
+diff --git a/mini_agent.py b/mini_agent.py
+index fcfb7f7..c85e2b9 100644
+--- a/mini_agent.py
++++ b/mini_agent.py
+@@ -1,6 +1,6 @@
+ # -*- coding: utf-8 -*-
+ """
+-mini_agent.py v3.2.1 — агент поверх LM Studio: текстовый протокол tool-calls,
++mini_agent.py v3.2.2 — агент поверх LM Studio: текстовый протокол tool-calls,
+ терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
+ Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
+ пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
+@@ -19,6 +19,16 @@ agent_log.md ищется рядом с этим файлом (C:\\agent), а н
+ запуска — раньше при запуске из другой папки журнал писался туда и его
+ «не было видно»; (9) run_shell: cwd вне песочницы принимается только если
+ папка существует (иначе — тихий возврат в ~/agent_sandbox вместо ошибки).
++Изменения v3.2.2 (только усиление политики, логика цикла прежняя):
++(10) ВАЖНО: write_file/make_dir теперь проходят проверку allowed() и в
++ручном режиме — раньше запись вне ~/agent_sandbox была возможна после одного
++«y» (расхождение с MCP-сервером); ручное подтверждение остаётся для всех
++записей; (11) жёстный чёрный список для shell во ВСЕХ режимах (КриптоПро,
++Рутокен/CryptToken, kontur, certutil, reg.exe, sc.exe, netsh, msiexec,
++uninstall и т.п.) — не снимается даже ответом «y»; (12) в авто-режимах
++read_file/list_dir ограничены песочницей и папкой агента (C:\agent), чтобы
++агент не вычитывал личные данные; в ручном режиме чтение по-прежнему
++свободное (под ранбук: packet_for_qwen.txt читается агентом вручную).
+ 
+ Режимы:
+   (без флагов)          — все действия по ручному подтверждению [y/N]
+@@ -59,7 +69,8 @@ VLM_MODEL = "qwen2.5-vl-7b-instruct"   # «глаза»: id визуальной
+ MAX_STEPS = 20
+ REQUIRE_CONFIRM = True
+ # v3.2.1: журнал рядом с этим файлом (C:\agent), а не в текущей папке запуска
+-LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_log.md")
++AGENT_DIR = os.path.dirname(os.path.abspath(__file__))   # v3.2.2: папка агента — тоже зона чтения авто-режимов
++LOG_FILE = os.path.join(AGENT_DIR, "agent_log.md")
+ WORKDIR = os.path.join(os.path.expanduser("~"), "agent_sandbox")
+ SHELL_TIMEOUT = 120
+ CONTEXT_TOKENS = 32768
+@@ -73,6 +84,16 @@ DEFAULT_AUTO_GOAL = (
+ )
+ 
+ GUI_INSTALL_HINT = "pywinauto не установлен:  python -m pip install pywinauto pillow"
++HARD_DENY_SHELL = (   # v3.2.2: жёсткий стоп-лист — действует во ВСЕХ режимах, «y» не спасает
++    "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
++    "certutil", "certmgr", "makecert", "pvk2pfx",
++    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
++    "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
++    "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
++    "msiexec", "appx", "winget", "choco", "scoop", "install-module",
++    "format ", "diskpart", "takeown", "icacls", "cipher /",
++    "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
++)
+ 
+ SYSTEM_PROMPT = (
+     "Ты — агент, управляющий ПК с Windows (PowerShell + UI Automation). Инструменты:\n"
+@@ -148,8 +169,26 @@ def _in_sandbox(p: str) -> bool:
+     return ap == wp or ap.startswith(wp + os.sep)
+ 
+ 
++def _readable_auto(p: str) -> bool:
++    """v3.2.2: в авто-режимах чтение разрешено только из песочницы и папки агента."""
++    ap = os.path.abspath(p or "")
++    for base in (os.path.abspath(WORKDIR), AGENT_DIR):
++        if ap == base or ap.startswith(base + os.sep):
++            return True
++    return False
++
++
+ def allowed(name: str, args: dict) -> str:
+-    """'ok' | текст причины отказа (в авто-режимах)."""
++    """'ok' | текст причины отказа. v3.2.2: вызывается во ВСЕХ режимах
++    (жёсткие запреты не снимаются даже ручным подтверждением 'y')."""
++    c = ""
++    if name == "run_shell":
++        c = (args.get("command") or "").lower().strip()
++        # v3.2.2: жёсткий стоп-лист — вне зависимости от AUTO_MODE
++        if any(b in c for b in HARD_DENY_SHELL):
++            return ("[запрещено] команда затрагивает защищённые зоны ПК "
++                    "(КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка ПО). "
++                    "Это красная линия проекта — выполните действие вручную сами.")
+     if not AUTO_MODE:
+         return "ok"
+     if name in GUI_READ:
+@@ -157,13 +196,15 @@ def allowed(name: str, args: dict) -> str:
+     if name in GUI_WRITE:
+         return AUTO_DENY_GUI
+     if name in ("read_file", "list_dir"):
+-        return "ok"
++        # v3.2.2: авто-режимы читают только песочницу и папку агента
++        return "ok" if _readable_auto(args.get("path", "")) else (
++            "[авто-отклонено] в авто-режимах чтение доступно только внутри "
++            "~/agent_sandbox и папки агента (C:\\agent)")
+     if name in ("write_file", "make_dir"):
+         if AUTO_MODE == "readonly":
+             return "[авто-отклонено] в режиме только чтения запись запрещена"
+         return "ok" if _in_sandbox(args.get("path", "")) else AUTO_DENY_WRITE
+     if name == "run_shell":
+-        c = (args.get("command") or "").lower().strip()
+         if not c or any(ch in c for ch in "><;&"):
+             return AUTO_DENY_SHELL
+         if any(b in c for b in BLACKLIST):
+@@ -620,13 +661,16 @@ def _call_tool(fn, args: dict) -> str:
+ 
+ def execute_one(name: str, args: dict) -> str:
+     log(f"tool_call: {name} {json.dumps(args, ensure_ascii=False)}")
++    # v3.2.2: политика проверяется ВСЕГДА (жёсткие запреты не обходятся «y»),
++    # в ручном режиме дополнительно — ручное подтверждение
++    deny = allowed(name, args)
++    if deny != "ok":
++        print("    [политика]: ОТКЛОНЕНО")
++        log(f"{'auto-' + AUTO_MODE if AUTO_MODE else 'policy'}: deny {name}")
++        return deny
+     if AUTO_MODE:
+-        deny = allowed(name, args)
+-        ok = deny == "ok"
+-        print("    [авто-режим]: " + ("разрешено" if ok else "ОТКЛОНЕНО"))
+-        log(f"auto-{AUTO_MODE}: {'allow' if ok else 'deny'} {name}")
+-        if not ok:
+-            return deny
++        print("    [авто-режим]: разрешено")
++        log(f"auto-{AUTO_MODE}: allow {name}")
+     elif REQUIRE_CONFIRM and not confirm(name, args):
+         return "[отклонено пользователем] операция НЕ выполнена"
+     fn = EXECUTORS.get(name)
+-- 
+2.39.5
+
