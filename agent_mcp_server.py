@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-agent_mcp_server.py v1.2 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
+agent_mcp_server.py v1.3 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
 Даёт модели в чате те же возможности и ту же политику, что и mini_agent:
 shell только на чтение, запись только в ~/agent_sandbox, GUI только осмотр.
 Каждый вызов пишется в agent_log.md рядом с этим файлом.
+Изменения v1.3 (по логам прогонов 28.11): (5) пути вида ~/agent_sandbox/...
+теперь раскрываются в реальный домашний путь ДО проверок политики и до
+записи — как в mini_agent v3.2.3; раньше "~" считался обычной папкой и
+корректные пути модели ложно отклонялись. Границы песочницы не ослаблены.
 Изменения v1.1 (по аналогии со страховками mini_agent v3.2/v3.2.1):
 (1) run_shell_read форсирует UTF-8 в выводе PowerShell — лечит кракозябры
 после Win11; (2) явная ловля ImportError pywinauto в get_window_controls
@@ -80,8 +84,17 @@ def _cut(text: str, limit: int = 8000) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n...[обрезано, всего {len(text)} симв.]"
 
 
+def _norm_path(p: str) -> str:
+    """v1.3: раскрывает "~" в путях (модель пишет ~/agent_sandbox/...), иначе
+    abspath("~/x") даёт <cwd>/~/x и песочница ложно не узнаётся."""
+    s = (p or "").strip().strip('"')
+    if s == "~" or s.startswith("~/") or s.startswith("~" + os.sep):
+        s = os.path.join(os.path.expanduser("~"), s[1:].lstrip("/\\"))
+    return os.path.abspath(s)
+
+
 def _in_sandbox(p: str) -> bool:
-    ap = os.path.abspath(p or "")
+    ap = _norm_path(p)   # v1.3: поддержка "~"
     wp = os.path.abspath(WORKDIR)
     return ap == wp or ap.startswith(wp + os.sep)
 
@@ -94,7 +107,7 @@ READ_ROOTS = (os.path.abspath(WORKDIR), os.path.abspath(HERE))
 
 def _readable(p: str) -> bool:
     try:
-        ap = os.path.realpath(p or "")
+        ap = os.path.realpath(_norm_path(p))   # v1.3: поддержка "~"
     except OSError:
         return False
     return any(ap == r or ap.startswith(r + os.sep) for r in READ_ROOTS)
@@ -150,7 +163,7 @@ def read_file(path: str) -> str:
         return ("[авто-отклонено] в чат-режиме чтение файлов доступно только "
                 f"внутри {WORKDIR} и {HERE}")
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(_norm_path(path), "r", encoding="utf-8", errors="replace") as f:   # v1.3: "~"
             return _cut(f.read(), 20000)
     except OSError as e:
         return f"[ошибка] {e}"
@@ -166,7 +179,7 @@ def list_dir(path: str) -> str:
                 f"внутри {WORKDIR} и {HERE}")
     try:
         items = []
-        for i, e in enumerate(os.scandir(path)):
+        for i, e in enumerate(os.scandir(_norm_path(path))):   # v1.3: "~"
             if i >= 200:
                 items.append("...[ещё записи]")
                 break
@@ -185,7 +198,8 @@ def write_sandbox(path: str, content: str) -> str:
     if not _in_sandbox(path):
         return f"[авто-отклонено] запись разрешена только внутри песочницы: {WORKDIR}"
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+        path = _norm_path(path)   # v1.3: "~" -> реальный путь до записи
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
         return f"[ок] записано {len(content)} симв. в {path}"
@@ -200,6 +214,7 @@ def make_dir_sandbox(path: str) -> str:
     if not _in_sandbox(path):
         return f"[авто-отклонено] создание папок разрешено только внутри песочницы: {WORKDIR}"
     try:
+        path = _norm_path(path)   # v1.3: "~" -> реальный путь
         os.makedirs(path, exist_ok=True)
         return f"[ок] папка готова: {path}"
     except OSError as e:

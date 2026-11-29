@@ -1,7 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-mini_agent.py v3.2.2 — агент поверх LM Studio: текстовый протокол tool-calls,
+mini_agent.py v3.2.3 — агент поверх LM Studio: текстовый протокол tool-calls,
 терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
+Изменения v3.2.3 (по логам прогонов 28.11 на v3.2): (13) путь вида
+~/agent_sandbox/... теперь раскрывается в реальный домашний путь ДО проверок
+политики и до открытия файла — раньше abspath("~/...") считал "~" обычной
+папкой, корректные пути модели ложно отклонялись ("запись только в
+песочницу"), а read_file давал Errno 2; цикл sandbox-прогона уходил в
+отказы до лимита шагов. Логика запретов не ослаблена: проверка песочницы
+идёт ПОСЛЕ раскрытия "~", обход через ../ по-прежнему отсекается.
 Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
 пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
 /v1/models, если захардкоженный id исчез после обновления/смены кванта.
@@ -87,12 +94,13 @@ GUI_INSTALL_HINT = "pywinauto не установлен:  python -m pip install 
 HARD_DENY_SHELL = (   # v3.2.2: жёсткий стоп-лист — действует во ВСЕХ режимах, «y» не спасает
     "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
     "certutil", "certmgr", "makecert", "pvk2pfx",
-    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
+    "reg add", "reg delete", "reg import", "reg.exe", "regedit", "reg query", "reg save", "gpo",
     "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
     "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
     "msiexec", "appx", "winget", "choco", "scoop", "install-module",
     "format ", "diskpart", "takeown", "icacls", "cipher /",
     "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
+    "start-process", "start-vm", "vmware", "virtualbox", "vboxmanage",   # v3.2.3: запуск программ/ВМ из shell в обход launch_app
 )
 
 SYSTEM_PROMPT = (
@@ -163,15 +171,25 @@ AUTO_DENY_WRITE = ("[авто-отклонено] запись возможна 
                    "(флаг path вида C:\\Users\\...\\agent_sandbox\\...).")
 
 
+def _norm_path(p: str) -> str:
+    """v3.2.3: раскрывает "~" (модель стабильно пишет ~/agent_sandbox/...) и
+    приводит путь к абсолютному ДО проверок политики. Без этого abspath("~/x")
+    давал <cwd>\\~\\x, песочница не узнавалась, read_file — Errno 2."""
+    s = (p or "").strip().strip('"')
+    if s == "~" or s.startswith("~" + os.sep) or s.startswith("~/"):
+        s = os.path.join(os.path.expanduser("~"), s[1:].lstrip("/\\"))
+    return os.path.abspath(s)
+
+
 def _in_sandbox(p: str) -> bool:
-    ap = os.path.abspath(p or "")
+    ap = _norm_path(p)   # v3.2.3: раскрытие "~" перед сравнением с песочницей
     wp = os.path.abspath(WORKDIR)
     return ap == wp or ap.startswith(wp + os.sep)
 
 
 def _readable_auto(p: str) -> bool:
     """v3.2.2: в авто-режимах чтение разрешено только из песочницы и папки агента."""
-    ap = os.path.abspath(p or "")
+    ap = _norm_path(p)   # v3.2.3: те же правила для "~"
     for base in (os.path.abspath(WORKDIR), AGENT_DIR):
         if ap == base or ap.startswith(base + os.sep):
             return True
@@ -222,8 +240,8 @@ def run_shell(command: str, cwd: str = "") -> str:
     try:
         # v3.2.1: cwd принимается только если папка существует; иначе — песочница
         workdir = WORKDIR
-        if cwd and os.path.isdir(cwd):
-            workdir = cwd
+        if cwd and os.path.isdir(_norm_path(cwd)):   # v3.2.3: cwd тоже понимает "~"
+            workdir = _norm_path(cwd)
         # v3.2: форсируем UTF-8 в piped-выводе PowerShell, иначе после Win11
         # русские буквы приходят кракозябрами (CP866/CP1251 вместо UTF-8)
         wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
@@ -241,7 +259,7 @@ def run_shell(command: str, cwd: str = "") -> str:
 
 def read_file(path: str) -> str:
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(_norm_path(path), "r", encoding="utf-8", errors="replace") as f:   # v3.2.3: поддержка "~"
             return _cut(f.read(), 20000)
     except OSError as e:
         return f"[ошибка] {e}"
@@ -249,7 +267,8 @@ def read_file(path: str) -> str:
 
 def write_file(path: str, content: str) -> str:
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+        path = _norm_path(path)   # v3.2.3: "~" раскрываем до записи (иначе файл лёг бы в папку "~")
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
         return f"[ок] записано {len(content)} симв. в {path}"
@@ -259,6 +278,7 @@ def write_file(path: str, content: str) -> str:
 
 def make_dir(path: str) -> str:
     try:
+        path = _norm_path(path)   # v3.2.3: поддержка "~"
         os.makedirs(path, exist_ok=True)
         return f"[ок] папка готова: {path}"
     except OSError as e:
@@ -268,7 +288,7 @@ def make_dir(path: str) -> str:
 def list_dir(path: str) -> str:
     try:
         items = []
-        for i, e in enumerate(os.scandir(path)):
+        for i, e in enumerate(os.scandir(_norm_path(path))):   # v3.2.3: поддержка "~"
             if i >= 200:
                 items.append("...[ещё записи]")
                 break
