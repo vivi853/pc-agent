@@ -1,0 +1,429 @@
+diff --git a/agent_mcp_server.py b/agent_mcp_server.py
+index 7a24f4f..6c83ebb 100644
+--- a/agent_mcp_server.py
++++ b/agent_mcp_server.py
+@@ -1,10 +1,26 @@
+ # -*- coding: utf-8 -*-
+ """
+-agent_mcp_server.py — безопасный MCP-сервер «руки» для чат-режима LM Studio.
++agent_mcp_server.py v1.3 — безопасный MCP-сервер «руки» для чат-режима LM Studio.
+ Даёт модели в чате те же возможности и ту же политику, что и mini_agent:
+ shell только на чтение, запись только в ~/agent_sandbox, GUI только осмотр.
+ Каждый вызов пишется в agent_log.md рядом с этим файлом.
++Изменения v1.1 (по аналогии со страховками mini_agent v3.2/v3.2.1):
++(1) run_shell_read форсирует UTF-8 в выводе PowerShell — лечит кракозябры
++после Win11; (2) явная ловля ImportError pywinauto в get_window_controls
++(раньше при отсутствующем пакете инструмент возвращал сырую ошибку FastMCP).
++Изменения v1.2 (зеркало политики mini_agent v3.2.2, аудит красных линий):
++(3) HARD_DENY_SHELL — жёсткий стоп-лист (КриптоПро/Рутокен/Контур/сертификаты/
++реестр/службы/сеть/установка ПО) проверяется ДО всего остального; совпадение
++отклоняется даже если команда формально начинается с разрешённого префикса
++(напр. Get-Content ...|certutil ...); (4) read_file/list_dir ограничены
++песочницей ~/agent_sandbox и папкой сервера — раньше читали любой файл ПК,
++что противоречало описанию режима «только осмотр».
+ 
++Изменения v1.3 (аудит main на GitHub, закрытие обходов):
++(5) HARD_DENY_SHELL проверяется и по нормализованной команде (без пробелов)
++— обход вида "cert util", "reg  add" больше не проходит; (6) запрещены
++PowerShell-подстановки и динамические вызовы: "$(", "`$", "${", "iex",
++"&{", "& (", ".(" — через них белый список обходился полностью.
+ Установка:   python -m pip install mcp pywinauto pillow
+ Подключение: LM Studio -> Model Server -> кнопка mcp.json ->
+              вставить содержимое mcp_pc_agent.json -> сохранить.
+@@ -39,6 +55,19 @@ BLACKLIST = (
+     "wget", "download", "upload", "write-", "erase", "mklink",
+     "takeown", "icacls",
+ )
++# v1.2: жёсткий стоп-лист красных линий (зеркало mini_agent v3.2.2).
++# Проверяется ПЕРВЫМ: отклоняет команду даже если она начинается с
++# разрешённого префикса (обход через конвейер: Get-Content x | certutil ...).
++HARD_DENY_SHELL = (
++    "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
++    "certutil", "certmgr", "makecert", "pvk2pfx",
++    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
++    "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
++    "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
++    "msiexec", "appx", "winget", "choco", "scoop", "install-module",
++    "format ", "diskpart", "takeown", "icacls", "cipher /",
++    "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
++)
+ DENY = ("[авто-отклонено] в чате доступны только читающие команды: Get-CimInstance, "
+         "Get-PSDrive, Get-ChildItem, Get-Content, Get-ComputerInfo, Get-Volume, "
+         "Get-Process, dir, hostname, whoami, systeminfo — ОДНА команда, без ';', "
+@@ -62,6 +91,25 @@ def _in_sandbox(p: str) -> bool:
+     return ap == wp or ap.startswith(wp + os.sep)
+ 
+ 
++# v1.2: где разрешено ЧИТАТЬ в чат-режиме (зеркало mini_agent v3.2.2):
++# песочница и папка агента (рядом с этим файлом). Путь нормализуется,
++# ".." наружу не выпускает.
++READ_ROOTS = (os.path.abspath(WORKDIR), os.path.abspath(HERE))
++
++
++def _readable(p: str) -> bool:
++    try:
++        ap = os.path.realpath(p or "")
++    except OSError:
++        return False
++    return any(ap == r or ap.startswith(r + os.sep) for r in READ_ROOTS)
++
++
++HARD_DENY_MSG = ("[запрещено] команда затрагивает защищённые зоны ПК "
++                 "(КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка ПО). "
++                 "Это красная линия проекта — выполните действие вручную сами.")
++
++
+ # ----------------------------- ИНСТРУМЕНТЫ ----------------------------------
+ @mcp.tool()
+ def run_shell_read(command: str) -> str:
+@@ -70,12 +118,25 @@ def run_shell_read(command: str) -> str:
+     запрещены политикой и будут отклонены."""
+     log(f"mcp tool_call: run_shell_read {json.dumps(command, ensure_ascii=False)}")
+     c = (command or "").lower().strip()
++    # v1.2: стоп-лист красных линий проверяется ПЕРВЫМ (до префиксов/чёрного списка)
++    # v1.3: плюс проверка по нормализованной команде (без пробелов) — обход
++    # вида "cert util", "reg  add" больше не проходит
++    cn = "".join(c.split())
++    if any(b in c or b.replace(" ", "") in cn for b in HARD_DENY_SHELL):
++        log("mcp result: run_shell_read [hard-deny]")
++        return HARD_DENY_MSG
++    # v1.3: PowerShell-подстановки и динамические вызовы ($(), `$, ${, &{ ...)
++    # открывают любую команду через белый список — запрещены
++    if any(s in c for s in ("$(", "`$", "${", "iex", "&{", "& (", ".(")):
++        return DENY
+     if not c or any(ch in c for ch in "><;&"):
+         return DENY
+     if any(b in c for b in BLACKLIST):
+         return DENY
+     if not c.startswith(READONLY_PREFIXES):
+         return DENY
++    # v1.1: форсируем UTF-8 в piped-выводе PowerShell (как mini_agent v3.2),
++    # иначе после Win11 русские буквы приходят кракозябрами (CP866/CP1251)
+     wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "chcp 65001 | Out-Null; " + command)
+     try:
+@@ -94,8 +155,12 @@ def run_shell_read(command: str) -> str:
+ 
+ @mcp.tool()
+ def read_file(path: str) -> str:
+-    """Прочитать текстовый файл по указанному пути (только чтение, любая папка)."""
++    """Прочитать текстовый файл (только чтение). Политика v1.2: доступы только
++    песочница C:\\Users\\maylz\\agent_sandbox и папка агента; вне них — отклонение."""
+     log(f"mcp tool_call: read_file {json.dumps(path, ensure_ascii=False)}")
++    if not _readable(path):
++        return ("[авто-отклонено] в чат-режиме чтение файлов доступно только "
++                f"внутри {WORKDIR} и {HERE}")
+     try:
+         with open(path, "r", encoding="utf-8", errors="replace") as f:
+             return _cut(f.read(), 20000)
+@@ -105,8 +170,12 @@ def read_file(path: str) -> str:
+ 
+ @mcp.tool()
+ def list_dir(path: str) -> str:
+-    """Список содержимого папки (файлы и подпапки с размерами, до 200 записей)."""
++    """Список содержимого папки (файлы и подпапки с размерами, до 200 записей).
++    Политика v1.2: только песочница и папка агента."""
+     log(f"mcp tool_call: list_dir {json.dumps(path, ensure_ascii=False)}")
++    if not _readable(path):
++        return ("[авто-отклонено] в чат-режиме просмотр папок доступен только "
++                f"внутри {WORKDIR} и {HERE}")
+     try:
+         items = []
+         for i, e in enumerate(os.scandir(path)):
+@@ -222,6 +291,7 @@ def get_window_controls(title_contains: str, control_type: str = "") -> str:
+                 break
+         return "\n".join(lines) or "[элементы не найдены]"
+     except ImportError:
++        # v1.1: явная подсказка вместо сырой ошибки FastMCP (как в list_windows)
+         return "[ошибка] pywinauto не установлен: python -m pip install pywinauto pillow"
+     except Exception as e:
+         return f"[ошибка GUI] {e}"
+diff --git a/chat_system_prompt.txt b/chat_system_prompt.txt
+index fc0ae70..379ca9c 100644
+--- a/chat_system_prompt.txt
++++ b/chat_system_prompt.txt
+@@ -4,10 +4,10 @@
+ 1. Перед каждым вызовом инструмента — одна короткая фраза, ЗАЧЕМ он нужен. Не пиши длинных планов вместо действий.
+ 2. Shell: только читающие команды (Get-CimInstance, Get-PSDrive, Get-ChildItem, Get-Content, Get-ComputerInfo, Get-Volume, Get-Process, Get-Date, dir, hostname, whoami, systeminfo). Одна команда за вызов, без ';', перенаправлений, записи. Конвейер | Select-Object / | Format-Table разрешён.
+ 3. Если инструмент вернул «[авто-отклонено] …» — не повторяй то же самое: измени команду или инструмент по тексту подсказки.
+-4. Файлы: читать можно любые; создавать и писать — только внутри C:\Users\maylz\agent_sandbox (инструменты write_sandbox / make_dir_sandbox).
++4. Файлы: читать и смотреть папки можно только внутри C:\Users\maylz\agent_sandbox и папки агента C:\agent; создавать и писать — только в песочнице (инструменты write_sandbox / make_dir_sandbox). Вне этих папок инструменты вернут «[авто-отклонено]» — это политика, не ошибка.
+ 5. GUI: только ОСМОТР (list_windows, get_window_controls). Клики, ввод текста и запуск программ в этом режиме ЗАПРЕЩЕНЫ — если цель требует воздействий, скажи прямо: «эта цель для режима с подтверждениями (mini_agent) или ВМ-полигона» и предложи безопасную формулировку.
+ 6. Не выдумывай результаты: если инструмент вернул ошибку — процитируй её суть и попробуй другой путь. Два разных пути не вышли — остановись и объясни.
+-7. НЕ ПРИКАСАЙСЯ (даже чтением) к: КриптоПро, Рутокен, Контур, сертификаты и ключи подписи, реестр, службы, сетевые настройки, установка/удаление ПО, чужие документы вне песочницы.
++7. НЕ ПРИКАСАЙСЯ (даже чтением/упоминанием в команде shell) к: КриптоПро, Рутокен, Контур, сертификаты и ключи подписи, реестр, службы, сетевые настройки, установка/удаление ПО, чужие документы вне песочницы. Такие команды отклоняются жёстко («[запрещено]») и повторять их бессмысленно.
+ 8. Финал: когда данных достаточно — сразу дай ответ по-русски; если цель просила таблицу — таблицей, начав со строки FINAL:. Не затягивай: лишние шаги дороже лишних слов.
+ 9. Тон: спокойно, по делу, без извинений и воды. Все объяснения — на русском.
+ 
+diff --git a/mini_agent.py b/mini_agent.py
+index e7f53e7..877c437 100644
+--- a/mini_agent.py
++++ b/mini_agent.py
+@@ -1,6 +1,6 @@
+ # -*- coding: utf-8 -*-
+ """
+-mini_agent.py v3.2 — агент поверх LM Studio: текстовый протокол tool-calls,
++mini_agent.py v3.2.5 — агент поверх LM Studio: текстовый протокол tool-calls,
+ терминал+файлы, плюс GUI-управление через UI Automation (pywinauto).
+ Изменения v3.1: (1) в запрос передаётся repeat_penalty=1.0, чтобы серверный
+ пресет 1.1 не портил JSON/код в tool-calls; (2) автоподбор id модели по
+@@ -12,6 +12,43 @@ mini_agent.py v3.2 — агент поверх LM Studio: текстовый п
+ (5) починен эндпоинт выгрузки VLM (/api/v1/models/unload на корне сервера,
+ а не /v1/api/v1/...); (6) посчётчик повторов одного вызова: 3-й повтор —
+ подсказка в контекст, 4-й — остановка.
++Изменения v3.2.1 (страховки, поведение прежнего кода не меняет): (7) в запрос
++явно передаётся max_tokens=1024 — страховка от «бесконечной» генерации, если в
++пресете LM Studio выставлен большой/неограниченный лимит токенов; (8) журнал
++agent_log.md ищется рядом с этим файлом (C:\\agent), а не в текущей папке
++запуска — раньше при запуске из другой папки журнал писался туда и его
++«не было видно»; (9) run_shell: cwd вне песочницы принимается только если
++папка существует (иначе — тихий возврат в ~/agent_sandbox вместо ошибки).
++Изменения v3.2.2 (только усиление политики, логика цикла прежняя):
++(10) ВАЖНО: write_file/make_dir теперь проходят проверку allowed() и в
++ручном режиме — раньше запись вне ~/agent_sandbox была возможна после одного
++«y» (расхождение с MCP-сервером); ручное подтверждение остаётся для всех
++записей; (11) жёстный чёрный список для shell во ВСЕХ режимах (КриптоПро,
++Рутокен/CryptToken, kontur, certutil, reg.exe, sc.exe, netsh, msiexec,
++uninstall и т.п.) — не снимается даже ответом «y»; (12) в авто-режимах
++read_file/list_dir ограничены песочницей и папкой агента (C:\agent), чтобы
++агент не вычитывал личные данные; в ручном режиме чтение по-прежнему
++свободное (под ранбук: packet_for_qwen.txt читается агентом вручную).
++Изменения v3.2.3 (аудит main на GitHub, закрытие обходов стоп-листа):
++(13) HARD_DENY_SHELL проверяется и по нормализованной команде (пробелы
++внутри слов удалены) — раньше «cert util», «reg  add» и т.п. проходили как
++подстроки мимо фильтра; (14) в авто-режимах запрещены PowerShell-подстановки
++и динамические вызовы: "$(", "`$", "${", "iex", "&{", "& (", ".(" — они
++открывают любую команду в обход белого списка READONLY_PREFIXES.
++Изменения v3.2.4 (по логам прогонов 1-2 от 28.11, кракозябры в консоли):
++(15) sys.stdout/stderr переключаются в UTF-8 (errors="replace") при запуске —
++консоль Windows в CP866 ломала вывод агента (кириллица была нечитаема);
++(16) run_shell добавляет $OutputEncoding=UTF8 и [Console]::InputEncoding —
++полный набор для кириллицы в piped-выводе PowerShell 5.1;
++(17) run_shell делает .strip() вывода — убраны лишние пустые строки между
++блоками (лог разрастался без пользы для контекста модели).
++Изменения v3.2.5 (по run2.txt от 28.11, провал песочницы):
++(18) новый _norm_path(): пути вида '~/agent_sandbox/...' и '%USERPROFILE%'
++разворачиваются в абсолютные ДО проверки политики и до open()/scandir()/makedirs()
++— раньше модель писала корректный путь с тильдой, abspath() трактовал её как
++буквальную папку '~', проверка _in_sandbox честно отвечала «нет», и все шаги
++write_file/read_file авто-отклонялись (14 из 20 шагов прогона); красные линии
++не ослаблены: проверка стала точнее, а не мягче.
+ 
+ Режимы:
+   (без флагов)          — все действия по ручному подтверждению [y/N]
+@@ -44,6 +81,15 @@ try:
+ except ImportError:
+     sys.exit("Нужен пакет openai:  python -m pip install openai")
+ 
++# v3.2.4 (15): консоль Windows в CP866 превращает кириллицу агента в
++# кракозябры; переключаем вывод Python в UTF-8 с заменой неподдерживаемых
++# символов — errors="replace" не даёт упасть даже на полностью «глухой» консоли
++for _stream in (sys.stdout, sys.stderr):
++    try:
++        _stream.reconfigure(encoding="utf-8", errors="replace")
++    except Exception:
++        pass   # stdout может быть заменён на не-TextIOWrapper (IDLE и т.п.)
++
+ # ----------------------------- НАСТРОЙКИ ------------------------------------
+ BASE_URL = "http://localhost:1234/v1"
+ API_KEY = "lm-studio"
+@@ -51,11 +97,14 @@ MODEL = "qwen2.5-coder-32b-instruct-heretic@q4_k_m"   # API id из /v1/models (
+ VLM_MODEL = "qwen2.5-vl-7b-instruct"   # «глаза»: id визуальной модели из /v1/models (флаг --vlm)
+ MAX_STEPS = 20
+ REQUIRE_CONFIRM = True
+-LOG_FILE = "agent_log.md"
++# v3.2.1: журнал рядом с этим файлом (C:\agent), а не в текущей папке запуска
++AGENT_DIR = os.path.dirname(os.path.abspath(__file__))   # v3.2.2: папка агента — тоже зона чтения авто-режимов
++LOG_FILE = os.path.join(AGENT_DIR, "agent_log.md")
+ WORKDIR = os.path.join(os.path.expanduser("~"), "agent_sandbox")
+ SHELL_TIMEOUT = 120
+ CONTEXT_TOKENS = 32768
+ SAFE_TOKENS = int(CONTEXT_TOKENS * 0.75)
++MAX_TOKENS_ANSWER = 1024   # v3.2.1: явный лимит генерации одного хода
+ AUTO_MODE = ""          # "", "readonly", "sandbox"
+ 
+ DEFAULT_AUTO_GOAL = (
+@@ -64,6 +113,16 @@ DEFAULT_AUTO_GOAL = (
+ )
+ 
+ GUI_INSTALL_HINT = "pywinauto не установлен:  python -m pip install pywinauto pillow"
++HARD_DENY_SHELL = (   # v3.2.2: жёсткий стоп-лист — действует во ВСЕХ режимах, «y» не спасает
++    "cryptopro", "криптопро", "rutoken", "crypttoken", "jnsmnd", "kontur", "sbis",
++    "certutil", "certmgr", "makecert", "pvk2pfx",
++    "reg add", "reg delete", "reg import", "reg.exe", "regedit",
++    "sc create", "sc delete", "sc config", "sc start", "sc stop", "services.msc",
++    "netsh", "route add", "ipconfig /", "firewall.cpl", "netsh advfirewall",
++    "msiexec", "appx", "winget", "choco", "scoop", "install-module",
++    "format ", "diskpart", "takeown", "icacls", "cipher /",
++    "schtasks", "taskkill /f /im lsass", "shutdown", "restart-computer", "stop-computer",
++)
+ 
+ SYSTEM_PROMPT = (
+     "Ты — агент, управляющий ПК с Windows (PowerShell + UI Automation). Инструменты:\n"
+@@ -133,14 +192,45 @@ AUTO_DENY_WRITE = ("[авто-отклонено] запись возможна
+                    "(флаг path вида C:\\Users\\...\\agent_sandbox\\...).")
+ 
+ 
++def _norm_path(p: str) -> str:
++    """v3.2.5: модель стабильно пишет путь как '~/agent_sandbox/...' (см. run2.txt,
++    шаги 1-4: [авто-отклонено] при корректной цели). Разворачиваем тильду и %USERPROFILE%
++    в абсолютный путь; на поведение красных линий не влияет — только делает проверку честной."""
++    s = (p or "").strip().strip('"').strip("'")
++    if s == "~" or s.startswith("~" + os.sep) or s.startswith("~/"):
++        s = os.path.join(os.path.expanduser("~"), s[2:] if len(s) > 2 else "")
++    s = s.replace("%USERPROFILE%", os.path.expanduser("~"))
++    return os.path.abspath(s)
++
++
+ def _in_sandbox(p: str) -> bool:
+-    ap = os.path.abspath(p or "")
++    ap = _norm_path(p)
+     wp = os.path.abspath(WORKDIR)
+     return ap == wp or ap.startswith(wp + os.sep)
+ 
+ 
++def _readable_auto(p: str) -> bool:
++    """v3.2.2: в авто-режимах чтение разрешено только из песочницы и папки агента."""
++    ap = _norm_path(p)  # v3.2.5: тильда разворачивается до проверки
++    for base in (os.path.abspath(WORKDIR), AGENT_DIR):
++        if ap == base or ap.startswith(base + os.sep):
++            return True
++    return False
++
++
+ def allowed(name: str, args: dict) -> str:
+-    """'ok' | текст причины отказа (в авто-режимах)."""
++    """'ok' | текст причины отказа. v3.2.2: вызывается во ВСЕХ режимах
++    (жёсткие запреты не снимаются даже ручным подтверждением 'y')."""
++    c = ""
++    if name == "run_shell":
++        c = (args.get("command") or "").lower().strip()
++        # v3.2.3: обфускация красных линий через подстроку не проходит:
++        # проверяем и нормализованный вариант (пробелы внутри слов удалены)
++        cn = "".join(c.split())
++        if any(b in c or b.replace(" ", "") in cn for b in HARD_DENY_SHELL):
++            return ("[запрещено] команда затрагивает защищённые зоны ПК "
++                    "(КриптоПро/Рутокен/сертификаты/реестр/службы/сеть/установка ПО). "
++                    "Это красная линия проекта — выполните действие вручную сами.")
+     if not AUTO_MODE:
+         return "ok"
+     if name in GUI_READ:
+@@ -148,13 +238,19 @@ def allowed(name: str, args: dict) -> str:
+     if name in GUI_WRITE:
+         return AUTO_DENY_GUI
+     if name in ("read_file", "list_dir"):
+-        return "ok"
++        # v3.2.2: авто-режимы читают только песочницу и папку агента
++        return "ok" if _readable_auto(args.get("path", "")) else (
++            "[авто-отклонено] в авто-режимах чтение доступно только внутри "
++            "~/agent_sandbox и папки агента (C:\\agent)")
+     if name in ("write_file", "make_dir"):
+         if AUTO_MODE == "readonly":
+             return "[авто-отклонено] в режиме только чтения запись запрещена"
+         return "ok" if _in_sandbox(args.get("path", "")) else AUTO_DENY_WRITE
+     if name == "run_shell":
+-        c = (args.get("command") or "").lower().strip()
++        # v3.2.3: PowerShell-подстановки и вызовы через & / . открывают любую
++        # команду в обход белого списка — запрещены во всех авто-режимах
++        if any(s in c for s in ("$(", "`$", "${", "iex", "&{", "& (", ".(")):
++            return AUTO_DENY_SHELL
+         if not c or any(ch in c for ch in "><;&"):
+             return AUTO_DENY_SHELL
+         if any(b in c for b in BLACKLIST):
+@@ -170,22 +266,32 @@ def _cut(text: str, limit: int = 8000) -> str:
+ 
+ def run_shell(command: str, cwd: str = "") -> str:
+     try:
++        # v3.2.1: cwd принимается только если папка существует; иначе — песочница
++        workdir = WORKDIR
++        if cwd and os.path.isdir(cwd):
++            workdir = cwd
+         # v3.2: форсируем UTF-8 в piped-выводе PowerShell, иначе после Win11
+         # русские буквы приходят кракозябрами (CP866/CP1251 вместо UTF-8)
++        # v3.2.4 (16): добавлены InputEncoding и $OutputEncoding — полный набор
++        # для кириллицы в PowerShell 5.1 при захвате вывода из Python
+         wrapped = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
++                   "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; "
++                   "$OutputEncoding = [System.Text.Encoding]::UTF8; "
+                    "chcp 65001 | Out-Null; " + command)
+         p = subprocess.run(
+             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", wrapped],
+             capture_output=True, text=True, encoding="utf-8", errors="replace",
+-            timeout=SHELL_TIMEOUT, cwd=cwd or WORKDIR,
++            timeout=SHELL_TIMEOUT, cwd=workdir,
+         )
+         out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
++        out = out.strip()   # v3.2.4 (17): убираем пустые строки по краям вывода
+         return f"[code {p.returncode}]\n{_cut(out)}"
+     except subprocess.TimeoutExpired:
+         return "[ошибка] команда превысила таймаут и прервана"
+ 
+ 
+ def read_file(path: str) -> str:
++    path = _norm_path(path)  # v3.2.5: '~' не является синтаксисом Python-пути
+     try:
+         with open(path, "r", encoding="utf-8", errors="replace") as f:
+             return _cut(f.read(), 20000)
+@@ -194,6 +300,7 @@ def read_file(path: str) -> str:
+ 
+ 
+ def write_file(path: str, content: str) -> str:
++    path = _norm_path(path)  # v3.2.5
+     try:
+         os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+         with open(path, "w", encoding="utf-8") as f:
+@@ -204,6 +311,7 @@ def write_file(path: str, content: str) -> str:
+ 
+ 
+ def make_dir(path: str) -> str:
++    path = _norm_path(path)  # v3.2.5
+     try:
+         os.makedirs(path, exist_ok=True)
+         return f"[ок] папка готова: {path}"
+@@ -212,6 +320,7 @@ def make_dir(path: str) -> str:
+ 
+ 
+ def list_dir(path: str) -> str:
++    path = _norm_path(path)  # v3.2.5
+     try:
+         items = []
+         for i, e in enumerate(os.scandir(path)):
+@@ -607,13 +716,16 @@ def _call_tool(fn, args: dict) -> str:
+ 
+ def execute_one(name: str, args: dict) -> str:
+     log(f"tool_call: {name} {json.dumps(args, ensure_ascii=False)}")
++    # v3.2.2: политика проверяется ВСЕГДА (жёсткие запреты не обходятся «y»),
++    # в ручном режиме дополнительно — ручное подтверждение
++    deny = allowed(name, args)
++    if deny != "ok":
++        print("    [политика]: ОТКЛОНЕНО")
++        log(f"{'auto-' + AUTO_MODE if AUTO_MODE else 'policy'}: deny {name}")
++        return deny
+     if AUTO_MODE:
+-        deny = allowed(name, args)
+-        ok = deny == "ok"
+-        print("    [авто-режим]: " + ("разрешено" if ok else "ОТКЛОНЕНО"))
+-        log(f"auto-{AUTO_MODE}: {'allow' if ok else 'deny'} {name}")
+-        if not ok:
+-            return deny
++        print("    [авто-режим]: разрешено")
++        log(f"auto-{AUTO_MODE}: allow {name}")
+     elif REQUIRE_CONFIRM and not confirm(name, args):
+         return "[отклонено пользователем] операция НЕ выполнена"
+     fn = EXECUTORS.get(name)
+@@ -679,6 +791,7 @@ def main() -> None:
+         try:
+             resp = client.chat.completions.create(
+                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
++                max_tokens=MAX_TOKENS_ANSWER,   # v3.2.1: страховка от «бесконечной» генерации
+                 # v3.1: гасим серверный repeat_penalty (пресет 1.1 ломает JSON/код
+                 # в tool-calls); 1.0 = без штрафа. Передаётся через extra_body,
+                 # т.к. параметр нестандартный для OpenAI-клиента.
+@@ -692,6 +805,7 @@ def main() -> None:
+             log("repeat_penalty rejected by server, retry without extra_body")
+             resp = client.chat.completions.create(
+                 model=MODEL, messages=messages, temperature=0.2, top_p=0.9,
++                max_tokens=MAX_TOKENS_ANSWER,
+             )
+         msg = resp.choices[0].message
+ 
